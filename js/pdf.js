@@ -89,11 +89,13 @@ async function extractDataFromSinglePDF(file) {
         let resultBuffer = [];
         let expectChuyenKhoaName = false;
         let expectXQuangName = false;
+        let skipDoctorName = false;
 
         const flushResult = () => {
             if (!inResultSection) return;
             const section = inResultSection;
             const name = pendingRequest.name;
+            const waitForConclusion = pendingRequest.waitForConclusion;
             let content = resultBuffer.join(' ').replace(/\s+/g, ' ').trim();
 
             inResultSection = null;
@@ -102,12 +104,15 @@ async function extractDataFromSinglePDF(file) {
 
             if (!content) return;
 
-            if (section === 'SA' || section === 'NS') {
+            if (section === 'SA' || section === 'NS' || waitForConclusion) {
                 let klIdx = content.search(/K[ẾE]T\s*LU[ẬA]N/i);
-                if (klIdx === -1) return;
-                content = content.substring(klIdx);
-                content = content.replace(/^#*\s*K[ẾE]T\s*LU[ẬA]N[:\s]*/i, '').trim();
-                content = content.split(/(?:Ng[àa]y\s+\d|B[ÁA]C\s*S[ĨI]|L[ờo]i\s*d[ặa]n)/i)[0].trim();
+                if (klIdx === -1) {
+                    if (section === 'SA' || section === 'NS') return;
+                } else {
+                    content = content.substring(klIdx);
+                    content = content.replace(/^#*\s*K[ẾE]T\s*LU[ẬA]N[:\s\-–—]*/i, '').trim();
+                    content = content.split(/(?:\d+\s*\.\s*)?(?:Ng[àa]y\s+\d|B[ÁA]C\s*S[ĨI]|L[ờo]i\s*d[ặa]n)/i)[0].trim();
+                }
             }
 
             let finalName = name;
@@ -125,6 +130,13 @@ async function extractDataFromSinglePDF(file) {
         };
 
         for (let line of fullTextLines) {
+            // Đánh dấu vùng chữ ký bác sĩ để không nhận nhầm tên bác sĩ thành tên bệnh nhân
+            if (/B[ÁA]C\s*S[ĨI]\s*(?:KH[ÁA]M\s*B[ỆE]NH|CH[ỈI]\s*Đ[ỊI]NH|ĐI[ỀE]U\s*TR[ỊI]|CHUY[ÊE]N\s*KHOA)/i.test(line)) {
+                skipDoctorName = true;
+            } else if (/^(?:PHI[ẾE]U|B[ẢA]NG\s*K[ÊE]|B[ỆE]NH\s*VI[ỆE]N)/i.test(line)) {
+                skipDoctorName = false;
+            }
+
             // ===== 1) YÊU CẦU KIỂM TRA =====
             let reqMatch = line.match(/Y[êe]u\s*c[ầa]u\s*ki[ểe]m\s*tra:\s*(.+)/i);
             if (reqMatch) {
@@ -139,7 +151,7 @@ async function extractDataFromSinglePDF(file) {
                     pendingRequest = { type: 'NS', name: reqText.replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim() };
                     inResultSection = 'NS';
                 } else {
-                    pendingRequest = { type: 'XQ', name: reqText.trim() };
+                    pendingRequest = { type: 'XQ', name: reqText.trim(), waitForConclusion: true };
                     inResultSection = 'XQ';
                 }
                 continue;
@@ -184,45 +196,56 @@ async function extractDataFromSinglePDF(file) {
 
             // ===== 5) BUFFER HOẶC KẾT THÚC =====
             if (inResultSection) {
-                const isSAorNS = (inResultSection === 'SA' || inResultSection === 'NS');
-                const bufferStr = resultBuffer.join(' ');
-                const hasConclusion = /K[ẾE]T\s*LU[ẬA]N/i.test(bufferStr);
+                if (/^(?:PHI[ẾE]U\s*(?:CH[ỈI]\s*Đ[ỊI]NH|K[ẾE]T\s*QU[ẢA]\s*X[ÉE]T\s*NGHI[ỆE]M|KH[ÁA]M)|B[ẢA]NG\s*K[ÊE]\s*CHI\s*PH[ÍI])/i.test(line)) {
+                    flushResult();
+                } else {
+                    const needsConclusion = (inResultSection === 'SA' || inResultSection === 'NS' || pendingRequest.waitForConclusion);
+                    const bufferStr = resultBuffer.join(' ');
+                    const hasConclusion = /K[ẾE]T\s*LU[ẬA]N/i.test(bufferStr);
 
-                let isEnd = false;
-                if (/Ng[àa]y\s+\d|B[ÁA]C\s*S[ĨI]|H[ọo]\s*v[àa]\s*t[êe]n\s*:|L[ờo]i\s*d[ặa]n|Signature\s*valid/i.test(line)) {
-                    if (isSAorNS) { if (hasConclusion) isEnd = true; } else { isEnd = true; }
-                }
+                    let isEnd = false;
+                    if (/Ng[àa]y\s+\d|B[ÁA]C\s*S[ĨI]|H[ọo]\s*v[àa]\s*t[êe]n\s*:|L[ờo]i\s*d[ặa]n|Signature\s*valid/i.test(line)) {
+                        if (needsConclusion) { if (hasConclusion) isEnd = true; } else { isEnd = true; }
+                    }
 
-                if (isEnd) { flushResult(); continue; }
+                    if (isEnd) { flushResult(); continue; }
 
-                if (line.includes('KẾT QUẢ SIÊU ÂM') || line.includes('KẾT QUẢ CHIẾU/CHỤP') ||
-                    line.includes('KẾT QUẢ KHÁM CHUYÊN KHOA') || /^M[ôo]\s*t[ảa]$/i.test(line)) {
+                    if (line.includes('KẾT QUẢ SIÊU ÂM') || line.includes('KẾT QUẢ CHIẾU/CHỤP') ||
+                        line.includes('KẾT QUẢ KHÁM CHUYÊN KHOA') || /^M[ôo]\s*t[ảa]$/i.test(line)) {
+                        continue;
+                    }
+
+                    resultBuffer.push(line);
                     continue;
                 }
-
-                resultBuffer.push(line);
-                continue;
             }
 
-            // ===== 6) PARSE XÉT NGHIỆM =====
+            // ===== 6) PARSE THÔNG TIN HÀNH CHÍNH & XÉT NGHIỆM =====
+            if (/Họ\s*(?:và\s*)?tên(?:\s*người\s*bệnh)?\s*:/i.test(line)) {
+                const isExplicitPatientLabel = /Họ\s*tên\s*người\s*bệnh\s*:/i.test(line);
+                if (skipDoctorName && !isExplicitPatientLabel) {
+                    skipDoctorName = false;
+                } else if (!data.hoTen) {
+                    let mTen = line.match(/Họ\s*(?:và\s*)?tên(?:\s*người\s*bệnh)?\s*:\s*([^:]+?)(?:\s+(?:Địa chỉ|Khoa(?:\/Phòng|\s+phòng)?|Chẩn đoán|Giới tính|Nam\/nữ|Tuổi|Ngày(?:\s+sinh|,\s*tháng,\s*năm\s*sinh)?|Giờ|Đối tượng|Mã(?:\s+(?:thẻ\s*BHYT|thẻ\s*BH|thẻ|BN|BHYT|số))?|Mẫu\s*số|PID|SID|Số(?:\s+(?:vào viện|khám bệnh))?|Buồng|Giường|MS)\s*:|$)/i);
+                    if (mTen) data.hoTen = mTen[1].trim();
+                }
+            }
+            if (!data.tuoi && /Tuổi\s*:/i.test(line)) {
+                let mTuoi = line.match(/Tuổi\s*:\s*(\d+)/i);
+                if (mTuoi) data.tuoi = mTuoi[1].trim();
+            }
+            if (!data.gioiTinh && /(?:Giới tính|Nam\/nữ)\s*:/i.test(line)) {
+                let mGT = line.match(/(?:Giới tính|Nam\/nữ)\s*:\s*(Nam|Nữ)/i);
+                if (mGT) data.gioiTinh = mGT[1].trim();
+            }
+
             if (/Thu\s*ph[íi]|BHYT|Miễn\s*ph[íi]|(?:^|\s)Lần(?:\s|$)/i.test(line)) continue;
             if (/(\d{1,3}(?:[.,]\d{3})+)\s*(?:đ|₫)?/i.test(line) && /(?:STT|Nội dung|Đối tượng|Đơn giá|Thành tiền)/i.test(line)) continue;
 
             // Áp dụng Regex động
             let catMatch = line.match(new RegExp(state.regexConfig.category, 'i'));
             if (catMatch) { currentCategory = catMatch[1].replace(/\(.*?\)/g, '').trim(); continue; }
-            if (line.match(/^(Huyết học|Hóa sinh|Nước tiểu|Vi sinh)/i)) { currentCategory = "Xét nghiệm " + line.replace(/\(.*?\)/g, '').trim(); continue; }
-
-            if (line.includes('Họ và tên:')) {
-                let mTen = line.match(/Họ và tên:\s*([^:]+?)(?:\s+(?:Địa chỉ|Khoa|Chẩn đoán|Giới tính|Tuổi|Ngày|Giờ|Đối tượng)|$)/i);
-                if (mTen) data.hoTen = mTen[1].trim();
-            }
-            if (line.includes('Tuổi:')) {
-                let mTuoi = line.match(/Tuổi:\s*(\d+)/i); if (mTuoi) data.tuoi = mTuoi[1].trim();
-            }
-            if (line.includes('Giới tính:')) {
-                let mGT = line.match(/Giới tính:\s*(Nam|Nữ)/i); if (mGT) data.gioiTinh = mGT[1].trim();
-            }
+            if (line.match(/^(Huyết học|Hóa sinh|Miễn dịch|Vi sinh|Nước tiểu|Đông máu)/i)) { currentCategory = "Xét nghiệm " + line.replace(/\(.*?\)/g, '').trim(); continue; }
 
             if (line.match(/^(STT|Tên xét nghiệm|Xét nghiệm|Ngày|Trang|Kết quả in đậm)/i)) continue;
             if (line.includes('KHOA XÉT NGHIỆM') || line.includes('Người thực hiện')) continue;

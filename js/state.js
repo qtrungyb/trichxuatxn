@@ -8,13 +8,21 @@ const CATEGORY_ORDER = [
     "Thông tin Hành chính",
     "Xét nghiệm huyết học",
     "Xét nghiệm hóa sinh",
+    "Xét nghiệm miễn dịch",
     "Xét nghiệm Vi sinh",
     "Xét nghiệm nước tiểu",
+    "Xét nghiệm đông máu",
     "Xét nghiệm khác",
     "Kết quả chuyên khoa",
     "Kết quả chẩn đoán hình ảnh",
     "Kết quả nội soi"
 ];
+
+function getCategoryOrderIndex(catName) {
+    const normalized = (catName || '').toLowerCase().trim();
+    const idx = CATEGORY_ORDER.findIndex(c => c.toLowerCase() === normalized);
+    return idx === -1 ? 99 : idx;
+}
 
 const FIREBASE_CONFIG = {
     apiKey: "AIzaSyCGjF5HdZ4-UQcjSoT2Qqou8rkGAAYVgY0",
@@ -156,10 +164,7 @@ function getSortedActiveCols() {
         activeCols.sort((a, b) => {
             let catA = a.category || 'Thông tin Hành chính';
             let catB = b.category || 'Thông tin Hành chính';
-            let idxA = CATEGORY_ORDER.indexOf(catA), idxB = CATEGORY_ORDER.indexOf(catB);
-            if (idxA === -1) idxA = 99;
-            if (idxB === -1) idxB = 99;
-            return idxA - idxB;
+            return getCategoryOrderIndex(catA) - getCategoryOrderIndex(catB);
         });
     }
     return activeCols;
@@ -175,7 +180,7 @@ function getDefaultColumns() {
         if (label.includes("amphetamin")) {
             defaults.push(c.key);
         }
-        else if (cat.includes("hóa sinh") || cat.includes("vi sinh")) {
+        else if (cat.includes("hóa sinh") || cat.includes("miễn dịch") || cat.includes("vi sinh")) {
             defaults.push(c.key);
         }
         else if (cat.includes("huyết học")) {
@@ -212,12 +217,7 @@ function formatCategoryName(name) {
 function getAllCategories() {
     let cats = ["Thông tin Hành chính"];
     state.dynamicTestCols.forEach(col => { if (!cats.includes(col.category)) cats.push(col.category); });
-    cats.sort((a, b) => {
-        let idxA = CATEGORY_ORDER.indexOf(a), idxB = CATEGORY_ORDER.indexOf(b);
-        if (idxA === -1) idxA = 99;
-        if (idxB === -1) idxB = 99;
-        return idxA - idxB;
-    });
+    cats.sort((a, b) => getCategoryOrderIndex(a) - getCategoryOrderIndex(b));
     return cats;
 }
 
