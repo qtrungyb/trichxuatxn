@@ -21,7 +21,50 @@ function extractReferenceRange(tail) {
     if (lower) return { min: parseFloat(lower[1].replace(',', '.')), max: null };
     return null;
 }
+function parseLabTestLine(cleanLine, resultPatternSrc) {
+    const mStt = cleanLine.match(/^(\d+)\s+(.+)$/);
+    if (!mStt) return null;
+    const rest = mStt[2];
 
+    const refStartRe = /^(?:(?:Nam|Nữ)\s*[:.]?\s*)?(?:\d+[.,]?\d*\s*[-–—]\s*\d+[.,]?\d*|[<≤>≥]\s*\d+[.,]?\d*|\(-\)\s*(?:hoặc|\/)|\(\+\)|Âm\s*tính|Dương\s*tính|Bình\s*thường|neg\b|norm\b)/i;
+    const tokenRe = new RegExp(`(^|\\s)(${resultPatternSrc})(?=\\s|$)`, 'gi');
+
+    const refCandidates = [];
+    const fallbackCandidates = [];
+    let m;
+
+    while ((m = tokenRe.exec(rest)) !== null) {
+        if (!m[2]) { tokenRe.lastIndex++; continue; }
+        const valStart = m.index + m[1].length;
+        const valEnd = m.index + m[0].length;
+        const namePart = rest.slice(0, valStart).trim();
+        const valPart = m[2].trim();
+        const tailPart = rest.slice(valEnd).trim();
+
+        if (!namePart || !tailPart) continue;
+        // Bỏ qua dấu + / - nằm trong tên xét nghiệm (VD: "Ưa axít + Ưa bazơ + Mono")
+        if ((valPart === '+' || valPart === '-') && /^(?!neg\b|norm\b|Âm\b|Dương\b)[A-ZÀ-Ỹa-zà-ỹ]{2,}/i.test(tailPart)) continue;
+        // Bỏ qua số là một phần tên xét nghiệm kiểu "CA 15 - 3", "CA 19 - 9"
+        if (/^\d+$/.test(valPart) && /^[-–—]\s*\d+/.test(tailPart)) continue;
+        if (/^[-–—]\s*\d+$/.test(valPart) && /^[\(\[]/.test(tailPart)) continue;
+
+        if (refStartRe.test(tailPart)) {
+            refCandidates.push([mStt[1], namePart, valPart, tailPart]);
+        } else {
+            const openP = (namePart.match(/\(/g) || []).length;
+            const closeP = (namePart.match(/\)/g) || []).length;
+            const openB = (namePart.match(/\[/g) || []).length;
+            const closeB = (namePart.match(/\]/g) || []).length;
+            if (openP === closeP && openB === closeB) {
+                fallbackCandidates.push([mStt[1], namePart, valPart, tailPart]);
+            }
+        }
+    }
+
+    const chosen = refCandidates[0] || fallbackCandidates[0];
+    if (!chosen) return null;
+    return [cleanLine, chosen[0], chosen[1], chosen[2], chosen[3]];
+}
 function setupDragAndDrop() {
     const heroInput = document.getElementById('pdfFileInputHero');
     const compactInput = document.getElementById('pdfFileInputCompact');
@@ -65,13 +108,18 @@ async function extractDataFromSinglePDF(file) {
                 let y = item.transform[5];
                 let x = item.transform[4];
                 let foundLine = lines.find(line => Math.abs(line.y - y) <= 8);
-                if (foundLine) foundLine.items.push({ text: item.str, x: x });
-                else lines.push({ y: y, items: [{ text: item.str, x: x }] });
+                if (foundLine) foundLine.items.push({ text: item.str, x: x, y: y });
+                else lines.push({ y: y, items: [{ text: item.str, x: x, y: y }] });
             });
 
             lines.sort((a, b) => b.y - a.y);
             lines.forEach(line => {
-                let lineStr = line.items.sort((a, b) => a.x - b.x).map(item => item.text).join(' ').replace(/\s+/g, ' ').trim();
+                let lineStr = line.items
+                    .sort((a, b) => (Math.abs(a.x - b.x) <= 2 && Math.abs(a.y - b.y) > 2) ? (b.y - a.y) : (a.x - b.x))
+                    .map(item => item.text)
+                    .join(' ')
+                    .replace(/\s+/g, ' ')
+                    .trim();
                 if (lineStr) fullTextLines.push(lineStr);
             });
         }
@@ -251,8 +299,7 @@ async function extractDataFromSinglePDF(file) {
             if (line.includes('KHOA XÉT NGHIỆM') || line.includes('Người thực hiện')) continue;
 
             let cleanLine = line.replace(/^\s+|\s+$/g, '');
-            let resultPattern = new RegExp(state.regexConfig.testLine, 'i');
-            let match = cleanLine.match(new RegExp(`^(\\d+)\\s+(.*?)\\s+${resultPattern.source}\\s+(.*)$`, 'i'));
+            let match = parseLabTestLine(cleanLine, state.regexConfig.testLine);
 
             if (match) {
                 let testName = match[2].trim().replace(/\s+/g, ' ');
