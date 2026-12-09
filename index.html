@@ -125,6 +125,10 @@
                 </div>
 
                 <div class="toolbar-right">
+                    <button class="btn" onclick="window.openReconcileModal()">
+                        <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+                        Đối chiếu
+                    </button>
                     <button class="btn" onclick="toggleColumnDrawer()">
                         <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
                         Chọn chỉ số
@@ -327,7 +331,41 @@
             </div>
         </div>
     </div>
+	<!-- MODAL ĐỐI CHIẾU DANH MỤC KHÁM -->
+    <input type="file" id="reconcileFileInput" accept=".xlsx,.xls" style="display:none;" onchange="window.handleReconcileFile(this)">
+    <div class="modal-overlay" id="reconcileModal" onclick="window.closeReconcileModal(event)">
+        <div class="modal-box rec-modal-box">
+            <div class="modal-header" style="gap: 12px; flex-wrap: wrap;">
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <h3 style="font-size: 15.5px; font-weight: 600; display:flex; align-items:center; gap:8px;">
+                        <svg class="svg-icon" style="color: var(--primary);" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+                        Đối chiếu Danh mục khám
+                    </h3>
+                    <div id="reconcileHeaderMeta"></div>
+                </div>
+                <button class="btn-icon" onclick="window.closeReconcileModal()"><svg class="svg-icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+            </div>
 
+            <div class="rec-tabs-bar" id="reconcileTabsWrap" style="display:none;">
+                <button class="rec-tab-btn active" id="recTabBtn_overview" onclick="window.setReconcileTab('overview')">Tổng quan &amp; Thiếu</button>
+                <button class="rec-tab-btn" id="recTabBtn_matrix" onclick="window.setReconcileTab('matrix')">Ma trận đối chiếu</button>
+                <button class="rec-tab-btn" id="recTabBtn_mapping" onclick="window.setReconcileTab('mapping')">Cấu hình khớp mục</button>
+            </div>
+
+            <div class="modal-body" id="reconcileBody" style="padding: 18px 20px;"></div>
+
+            <div class="modal-footer" id="reconcileFooterActions" style="display:none; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button class="btn" onclick="document.getElementById('reconcileFileInput').click()">Nạp file khác</button>
+                    <button class="btn" id="recClearBtn" onclick="window.clearReconcileRoster()">Xóa danh mục</button>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button class="btn" onclick="window.copyReconcileZaloReport()">Copy báo cáo Zalo</button>
+                    <button class="btn btn-primary" onclick="window.exportReconcileExcel()">Xuất Excel đối chiếu</button>
+                </div>
+            </div>
+        </div>
+    </div>
     <div id="toast"></div>
     <div id="hiddenCopyDiv" style="position: absolute; left: -9999px; top: 0;"></div>
 	<div class="modal-overlay" id="regexModal">
@@ -390,6 +428,7 @@
     <script src="js/ui.js"></script>
     <script src="js/pdf.js"></script>
     <script src="js/excel.js"></script>
+	<script src="js/reconcile.js"></script>
     <script src="js/main.js"></script>
 	<!-- Menu Chuột Phải (Context Menu) -->
 	<div id="customContextMenu" class="context-menu" style="display: none;">
