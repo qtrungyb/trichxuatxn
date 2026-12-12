@@ -137,7 +137,188 @@ window.handleHeaderDrop = (e, targetKey) => {
     renderTable();
     persistChanges(true);
 };
+// ================= SẮP XẾP CỘT BẰNG NÚT / NHẬP SỐ =================
+function commitTestColumnOrder(newActiveTestOrder) {
+    const baseKeys = BASE_COLUMNS.map(c => c.key);
+    const fullOrder = [...baseKeys, ...newActiveTestOrder];
+    (state.customColumnOrder || []).forEach(k => {
+        if (!fullOrder.includes(k)) fullOrder.push(k);
+    });
+    state.customColumnOrder = fullOrder;
+    localStorage.setItem('vox_custom_column_order', JSON.stringify(fullOrder));
+    renderTable();
+    if (document.getElementById('columnDrawer')?.classList.contains('active')) {
+        renderColumnDrawer();
+    }
+    persistChanges(true);
+}
 
+window.moveColumnStep = (colKey, delta) => {
+    let activeTests = getSortedActiveCols().filter(c => c.key.startsWith('test_')).map(c => c.key);
+    let idx = activeTests.indexOf(colKey);
+    if (idx === -1) return;
+    let newIdx = idx + delta;
+    if (newIdx < 0 || newIdx >= activeTests.length) return;
+
+    activeTests.splice(idx, 1);
+    activeTests.splice(newIdx, 0, colKey);
+    commitTestColumnOrder(activeTests);
+};
+
+window.moveColumnToPosition = (colKey, pos1Based) => {
+    let activeTests = getSortedActiveCols().filter(c => c.key.startsWith('test_')).map(c => c.key);
+    let idx = activeTests.indexOf(colKey);
+    if (idx === -1) return;
+
+    let targetNum = parseInt(pos1Based, 10);
+    if (!Number.isFinite(targetNum)) { renderColumnDrawer(); return; }
+    let targetIdx = Math.max(0, Math.min(activeTests.length - 1, targetNum - 1));
+    if (targetIdx === idx) { renderColumnDrawer(); return; }
+
+    activeTests.splice(idx, 1);
+    activeTests.splice(targetIdx, 0, colKey);
+    commitTestColumnOrder(activeTests);
+};
+
+window.resetColumnOrder = () => {
+    state.customColumnOrder = [];
+    localStorage.removeItem('vox_custom_column_order');
+    renderTable();
+    renderColumnDrawer();
+    persistChanges(true);
+    showToast("Đã đặt lại thứ tự cột về mặc định!");
+};
+
+// ================= THÊM / XÓA CỘT CHỜ KẾT QUẢ TRẢ SAU =================
+window.toggleAddPendingColBox = (forceState) => {
+    const modal = document.getElementById('pendingColModal');
+    if (!modal) return;
+    const willShow = typeof forceState === 'boolean' ? forceState : !modal.classList.contains('active');
+    modal.classList.toggle('active', willShow);
+    if (willShow) {
+        const input = document.getElementById('pendingColName');
+        if (input) {
+            input.value = '';
+            setTimeout(() => input.focus(), 50);
+        }
+    }
+};
+
+window.closePendingColModal = (e) => {
+    if (e && e.target !== e.currentTarget) return;
+    window.toggleAddPendingColBox(false);
+};
+
+window.onPendingCategoryChange = (cat) => {
+    const cb = document.getElementById('pendingColLongText');
+    if (!cb) return;
+    const isExamCat = /chuyên khoa|chẩn đoán hình ảnh|nội soi/i.test(cat || '');
+    cb.checked = isExamCat;
+};
+
+window.addPendingColumns = () => {
+    const nameInput = document.getElementById('pendingColName');
+    const catSelect = document.getElementById('pendingColCategory');
+    const posSelect = document.getElementById('pendingColPosition');
+    const longTextCb = document.getElementById('pendingColLongText');
+
+    const rawInput = (nameInput?.value || '').trim();
+    if (!rawInput) return showToast("Vui lòng nhập tên cột chờ!", true);
+
+    const names = rawInput.split(',').map(s => s.replace(/['"]/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    if (names.length === 0) return showToast("Tên cột không hợp lệ!", true);
+
+    const category = catSelect ? catSelect.value : 'Xét nghiệm khác';
+    const position = posSelect ? posSelect.value : 'end';
+    const isLongText = Boolean(longTextCb && longTextCb.checked);
+
+    if (!Array.isArray(state.customColumns)) state.customColumns = [];
+    const existingAll = getAllColumns();
+    const addedKeys = [];
+    let reactivatedCount = 0;
+
+    names.forEach(name => {
+        const dup = existingAll.find(c =>
+            c.label.toLowerCase() === name.toLowerCase() ||
+            c.key.replace(/^test_/, '').toLowerCase() === name.toLowerCase()
+        );
+        if (dup) {
+            if (!state.activeColumns.includes(dup.key)) {
+                state.activeColumns.push(dup.key);
+                reactivatedCount++;
+            }
+            return;
+        }
+        state.customColumns.push({ rawKey: name, label: name, category, isLongText });
+        const fullKey = `test_${name}`;
+        if (!state.activeColumns.includes(fullKey)) state.activeColumns.push(fullKey);
+        addedKeys.push(fullKey);
+    });
+
+    if (addedKeys.length === 0 && reactivatedCount === 0) {
+        return showToast("Cột này đã tồn tại và đang hiển thị trên bảng!", true);
+    }
+
+    localStorage.setItem('vox_custom_columns', JSON.stringify(state.customColumns));
+    localStorage.setItem('vox_all_active_columns', JSON.stringify(state.activeColumns));
+    rebuildDynamicColumns();
+
+    // Xử lý vị trí chèn nếu chọn đầu bảng hoặc đang có thứ tự tùy chỉnh
+    if (addedKeys.length > 0 && (position === 'start' || state.customColumnOrder.length > 0)) {
+        let activeTests = getSortedActiveCols()
+            .filter(c => c.key.startsWith('test_') && !addedKeys.includes(c.key))
+            .map(c => c.key);
+        if (position === 'start') activeTests = [...addedKeys, ...activeTests];
+        else activeTests = [...activeTests, ...addedKeys];
+
+        const fullOrder = [...BASE_COLUMNS.map(c => c.key), ...activeTests];
+        (state.customColumnOrder || []).forEach(k => { if (!fullOrder.includes(k)) fullOrder.push(k); });
+        state.customColumnOrder = fullOrder;
+        localStorage.setItem('vox_custom_column_order', JSON.stringify(fullOrder));
+    }
+
+    window.toggleAddPendingColBox(false);
+    renderColumnDrawer();
+    renderTable();
+    persistChanges(true);
+
+    if (addedKeys.length > 0) showToast(`Đã thêm ${addedKeys.length} cột chờ!`);
+    else showToast(`Đã bật hiển thị lại ${reactivatedCount} cột có sẵn!`);
+};
+
+window.deleteCustomColumn = (colKey) => {
+    const rawKey = colKey.replace(/^test_/, '');
+    const hasFilledData = state.currentData.some(r => r.tests && r.tests[rawKey] && String(r.tests[rawKey]).trim() !== '');
+    if (hasFilledData && !confirm(`Cột "${rawKey}" đã có dữ liệu nhập cho một số bệnh nhân.\nBạn có chắc chắn muốn xóa cột chờ này?`)) {
+        return;
+    }
+
+    state.customColumns = (state.customColumns || []).filter(cc => cc.rawKey !== rawKey);
+    state.activeColumns = state.activeColumns.filter(k => k !== colKey);
+    state.customColumnOrder = (state.customColumnOrder || []).filter(k => k !== colKey);
+    if (hasFilledData) {
+        state.currentData.forEach(r => {
+            if (r.tests) delete r.tests[rawKey];
+            if (r.testCategories) delete r.testCategories[rawKey];
+        });
+    }
+
+    localStorage.setItem('vox_custom_columns', JSON.stringify(state.customColumns));
+    localStorage.setItem('vox_all_active_columns', JSON.stringify(state.activeColumns));
+    localStorage.setItem('vox_custom_column_order', JSON.stringify(state.customColumnOrder));
+
+    rebuildDynamicColumns();
+    renderColumnDrawer();
+    renderTable();
+    persistChanges(true);
+    showToast(`Đã xóa cột chờ "${rawKey}"!`);
+};
+
+window.handleCellFocus = (td) => {
+    if (td && td.querySelector && td.querySelector('.empty-cell')) {
+        td.innerText = '';
+    }
+};
 window.handleSort = (colKey) => {
     if (isDraggingCol) return;
 
@@ -206,10 +387,19 @@ document.addEventListener('click', (e) => {
 });
 
 window.updateData = (rowIndex, key, newValue) => {
-    if (newValue === '-') newValue = '';
+    const trimmed = String(newValue || '').trim();
+    if (trimmed === '-' || trimmed.toLowerCase() === 'chờ kq') newValue = '';
     if (key.startsWith('test_')) {
         let actualKey = key.replace('test_', '');
+        if (!state.currentData[rowIndex].tests) state.currentData[rowIndex].tests = {};
         state.currentData[rowIndex].tests[actualKey] = newValue;
+        const customDef = (state.customColumns || []).find(cc => cc.rawKey === actualKey);
+        if (customDef && newValue) {
+            if (!state.currentData[rowIndex].testCategories) state.currentData[rowIndex].testCategories = {};
+            if (!state.currentData[rowIndex].testCategories[actualKey]) {
+                state.currentData[rowIndex].testCategories[actualKey] = customDef.category || 'Xét nghiệm khác';
+            }
+        }
     } else state.currentData[rowIndex][key] = newValue;
     persistChanges(false);
 };
@@ -221,18 +411,26 @@ window.updateData = (rowIndex, key, newValue) => {
 window.refreshCellAbnormal = function(td, rowIndex, colKey) {
     if (!colKey.startsWith('test_')) return;
     let actualKey = colKey.replace('test_', '');
-	if (/^\[(?:CK|XQ|SA|NS)\]/.test(actualKey)) return;
+    let colDef = state.dynamicTestCols.find(c => c.key === colKey);
+    let isLongOrExam = /^\[(?:CK|XQ|SA|NS)\]/.test(actualKey) || Boolean(colDef && colDef.isLongText);
     let row = state.currentData[rowIndex];
     if (!row) return;
 
     let newVal = (td.innerText || '').trim();
-    if (newVal === '-') newVal = ''; // empty-cell hiển thị dấu '-' → coi là rỗng
+    if (newVal === '-' || newVal.toLowerCase() === 'chờ kq') newVal = '';
 
     if (!row.tests) row.tests = {};
     row.tests[actualKey] = newVal;
 
     if (newVal === '') {
-        td.innerHTML = '<span class="empty-cell">-</span>';
+        td.innerHTML = (colDef && colDef.isCustom)
+            ? '<span class="empty-cell pending-empty">Chờ KQ</span>'
+            : '<span class="empty-cell">-</span>';
+        persistChanges(false);
+        return;
+    }
+
+    if (isLongOrExam) {
         persistChanges(false);
         return;
     }
@@ -302,11 +500,13 @@ window.clearCurrentWorkspace = () => {
     state.currentData = [];
     state.dynamicTestCols = [];
     state.customColumnOrder = [];
+    state.customColumns = [];
     state.sortCol = null;
     state.sortDir = 'asc';
     state.previewHistoryId = null;
 
     localStorage.removeItem('vox_custom_column_order');
+    localStorage.removeItem('vox_custom_columns');
     localStorage.setItem('vox_current_data', '[]');
     // Tombstone: bản ghi cloud cũ hơn mốc này sẽ bị bỏ qua khi load
     localStorage.setItem('vox_last_cleared_at', String(Date.now()));
@@ -333,7 +533,8 @@ window.saveToHistory = () => {
         count: state.currentData.length,
         data: JSON.parse(JSON.stringify(state.currentData)),
         customColumnOrder: [...state.customColumnOrder],
-        activeColumns: [...state.activeColumns]
+        activeColumns: [...state.activeColumns],
+        customColumns: JSON.parse(JSON.stringify(state.customColumns || []))
     };
     history.unshift(newRecord);
     localStorage.setItem('vox_history', JSON.stringify(history));
@@ -399,6 +600,8 @@ window.loadHistory = (id) => {
     if (!record) return;
 
     state.currentData = JSON.parse(JSON.stringify(record.data || []));
+    state.customColumns = Array.isArray(record.customColumns) ? JSON.parse(JSON.stringify(record.customColumns)) : [];
+    localStorage.setItem('vox_custom_columns', JSON.stringify(state.customColumns));
     rebuildDynamicColumns();
 
     if (Array.isArray(record.customColumnOrder) && record.customColumnOrder.length > 0) {

@@ -1,5 +1,7 @@
 window.currentColumnFilterMode = 'all';
-
+function escapeAttrKey(str) {
+    return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
 window.setColumnFilterMode = (mode) => {
     window.currentColumnFilterMode = mode;
     document.querySelectorAll('.filter-pill').forEach(btn => btn.classList.remove('active'));
@@ -26,33 +28,67 @@ window.toggleCategory = (catName, isChecked) => {
     scheduleFirebaseSync();
 };
 
-// Kéo thả trong Drawer
+// Kéo thả trong Drawer (dùng chung cho cả tab Chọn chỉ số & tab Sắp xếp)
 let drawerDraggedKey = null;
 window.handleDrawerDragStart = (e, key) => {
+    if (e.target && e.target.closest && e.target.closest('input, button')) {
+        e.preventDefault();
+        return;
+    }
     drawerDraggedKey = key;
     e.dataTransfer.effectAllowed = 'move';
-    e.currentTarget.style.opacity = '0.5';
+    e.dataTransfer.setData('text/plain', key);
+    e.currentTarget.classList.add('dragging');
 };
-window.handleDrawerDragOver = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; };
-window.handleDrawerDragEnd = (e) => { e.currentTarget.style.opacity = '1'; };
+
+window.handleDrawerDragOver = (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const el = e.currentTarget;
+    if (!el || el.classList.contains('dragging')) return;
+    const rect = el.getBoundingClientRect();
+    const isAfter = (e.clientY - rect.top) > (rect.height / 2);
+    el.classList.toggle('drag-over-bottom', isAfter);
+    el.classList.toggle('drag-over-top', !isAfter);
+};
+
+window.handleDrawerDragLeave = (e) => {
+    e.currentTarget.classList.remove('drag-over-top', 'drag-over-bottom');
+};
+
+window.handleDrawerDragEnd = (e) => {
+    e.currentTarget.classList.remove('dragging');
+    document.querySelectorAll('#columnDrawerList .drag-over-top, #columnDrawerList .drag-over-bottom')
+        .forEach(el => el.classList.remove('drag-over-top', 'drag-over-bottom'));
+    drawerDraggedKey = null;
+};
+
 window.handleDrawerDrop = (e, targetKey) => {
     e.preventDefault();
-    e.currentTarget.style.opacity = '1';
+    const el = e.currentTarget;
+    const rect = el.getBoundingClientRect();
+    const dropAfter = (e.clientY - rect.top) > (rect.height / 2);
+    el.classList.remove('drag-over-top', 'drag-over-bottom');
+
     if (!drawerDraggedKey || drawerDraggedKey === targetKey) return;
 
-    let order = [...state.customColumnOrder];
-    if (order.length === 0) order = getAllColumns().map(c => c.key);
+    // Lấy đúng thứ tự hiện tại trên bảng làm gốc để không bị xáo trộn các cột khác
+    let order = getSortedActiveCols().map(c => c.key);
+    (state.customColumnOrder || []).forEach(k => { if (!order.includes(k)) order.push(k); });
     getAllColumns().forEach(c => { if (!order.includes(c.key)) order.push(c.key); });
 
     order = order.filter(k => k !== drawerDraggedKey);
     let targetIdx = order.indexOf(targetKey);
-    if (targetIdx === -1) order.push(drawerDraggedKey);
-    else order.splice(targetIdx, 0, drawerDraggedKey);
+    if (targetIdx === -1) {
+        order.push(drawerDraggedKey);
+    } else {
+        order.splice(dropAfter ? targetIdx + 1 : targetIdx, 0, drawerDraggedKey);
+    }
 
     state.customColumnOrder = order;
     localStorage.setItem('vox_custom_column_order', JSON.stringify(order));
     drawerDraggedKey = null;
-    
+
     renderColumnDrawer();
     renderTable();
     persistChanges(true);
@@ -325,14 +361,18 @@ function renderTable() {
         let cursorStyle = c.key === 'stt' ? 'default' : 'pointer';
         let onclickAttr = c.key === 'stt' ? '' : `onclick="window.handleSort('${c.key}')"`;
 
+        let safeKey = escapeAttrKey(c.key);
         let isTestCol = c.key.startsWith('test_');
-        let draggableAttr = isTestCol ? `draggable="true" ondragstart="window.handleHeaderDragStart(event, '${c.key}')" ondragover="window.handleHeaderDragOver(event)" ondrop="window.handleHeaderDrop(event, '${c.key}')" ondragend="window.handleHeaderDragEnd(event)"` : '';
-        let dragHandle = isTestCol ? `<svg class="drag-handle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 14px; height: 14px; margin-right: 4px; color: var(--text-muted);"><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>` : '';
+        let draggableAttr = isTestCol ? `draggable="true" ondragstart="window.handleHeaderDragStart(event, '${safeKey}')" ondragover="window.handleHeaderDragOver(event)" ondrop="window.handleHeaderDrop(event, '${safeKey}')" ondragend="window.handleHeaderDragEnd(event)"` : '';
+        let moveLeftBtn = isTestCol ? `<button type="button" class="header-move-btn" title="Đẩy sang trái" onclick="event.stopPropagation(); window.moveColumnStep('${safeKey}', -1)">‹</button>` : '';
+        let moveRightBtn = isTestCol ? `<button type="button" class="header-move-btn" title="Đẩy sang phải" onclick="event.stopPropagation(); window.moveColumnStep('${safeKey}', 1)">›</button>` : '';
+        let pendingTag = c.isCustom ? `<span class="pending-badge" title="Cột chờ kết quả trả sau">chờ</span>` : '';
 
-        return `<th class="${groupEndClass} ${alignClass} ${stickyClass}" style="${stickyStyle} cursor: ${cursorStyle};" ${onclickAttr} ${draggableAttr}>
-            <div style="display: inline-flex; align-items: center; justify-content: center;">
-                ${dragHandle}
-                <span>${c.label}${sortIcon}</span>
+        return `<th class="${groupEndClass} ${alignClass} ${stickyClass} ${isTestCol ? 'th-movable' : ''}" style="${stickyStyle} cursor: ${cursorStyle};" ${onclickAttr} ${draggableAttr}>
+            <div class="th-inner-wrap">
+                ${moveLeftBtn}
+                <span>${c.label}${pendingTag}${sortIcon}</span>
+                ${moveRightBtn}
             </div>
         </th>`;
     }).join('');
@@ -357,7 +397,7 @@ function renderTable() {
                 if (col.key !== 'hoTen') cellClass = 'col-data';
             }
 
-            let isExamResult = /^test_\[(?:CK|XQ|SA|NS)\]/.test(col.key);
+            let isExamResult = /^test_\[(?:CK|XQ|SA|NS)\]/.test(col.key) || !!col.isLongText;
             if (isExamResult) cellClass += ' exam-result-cell';
 
             let isGroupEnd = (i === displayCols.length - 1) || (displayCols[i+1].category !== col.category);
@@ -387,7 +427,9 @@ function renderTable() {
             let displayVal = val;
             if (col.key !== 'stt') {
                 if (val === '' || val === null || val === undefined) {
-                    displayVal = '<span class="empty-cell">-</span>';
+                    displayVal = col.isCustom
+                        ? '<span class="empty-cell pending-empty">Chờ KQ</span>'
+                        : '<span class="empty-cell">-</span>';
                 } else if (isExamResult) {
                     displayVal = val;
                 } else {
@@ -418,12 +460,14 @@ function renderTable() {
                 }
             }
 
+            let safeColKey = escapeAttrKey(col.key);
             let contentEditableAttr = col.key === 'stt' ? 'false' : 'true';
-            let oninputAttr = col.key === 'stt' ? '' : `oninput="window.updateData(${originalIndex}, '${col.key}', this.innerText)"`;
+            let onfocusAttr = col.key === 'stt' ? '' : `onfocus="window.handleCellFocus(this)"`;
+            let oninputAttr = col.key === 'stt' ? '' : `oninput="window.updateData(${originalIndex}, '${safeColKey}', this.innerText)"`;
             let onblurAttr = (col.key !== 'stt' && col.key.startsWith('test_'))
-                ? `onblur="window.refreshCellAbnormal(this, ${originalIndex}, '${col.key}')"` : '';
+                ? `onblur="window.refreshCellAbnormal(this, ${originalIndex}, '${safeColKey}')"` : '';
 
-            return `<td class="${cellClass} ${groupEndClass} ${alignClass} ${stickyClass}" style="${stickyStyle}" contenteditable="${contentEditableAttr}" spellcheck="false" data-row="${originalIndex}" data-col-index="${i}" data-key="${col.key}" ${oninputAttr} ${onblurAttr}>${displayVal}</td>`;
+            return `<td class="${cellClass} ${groupEndClass} ${alignClass} ${stickyClass}" style="${stickyStyle}" contenteditable="${contentEditableAttr}" spellcheck="false" data-row="${originalIndex}" data-col-index="${i}" data-key="${safeColKey}" ${onfocusAttr} ${oninputAttr} ${onblurAttr}>${displayVal}</td>`;
         }).join('');
         
         // THÊM SỰ KIỆN CHUỘT PHẢI VÀO DÒNG
@@ -461,14 +505,85 @@ function renderColumnDrawer() {
     const keyword = document.getElementById('modalSearch').value.toLowerCase().trim();
     const listEl = document.getElementById('columnDrawerList');
     const isSearching = keyword.length > 0;
+    const isOrderMode = window.currentColumnFilterMode === 'order';
 
     const presetEl = document.getElementById('modalPresetRow');
-    presetEl.innerHTML = `
-        <button type="button" class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="window.applyPreset('default')">${ICON_STAR} Mặc định</button>
-        <button type="button" class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="window.applyPreset('all')">${ICON_CHECK_ALL} Tất cả</button>
-        <button type="button" class="btn" style="padding: 4px 10px; font-size: 12px; color: var(--danger);" onclick="window.applyPreset('clear')">${ICON_TRASH} Bỏ chọn</button>
-    `;
+    presetEl.innerHTML = isOrderMode
+        ? `
+            <button type="button" class="btn" style="padding: 4px 10px; font-size: 12px; color: var(--primary); border-color: var(--primary);" onclick="window.toggleAddPendingColBox()">+ Cột chờ</button>
+            <button type="button" class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="window.resetColumnOrder()">Đặt lại thứ tự mặc định</button>
+        `
+        : `
+            <button type="button" class="btn" style="padding: 4px 10px; font-size: 12px; color: var(--primary); border-color: var(--primary);" onclick="window.toggleAddPendingColBox()">+ Cột chờ</button>
+            <button type="button" class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="window.applyPreset('default')">${ICON_STAR} Mặc định</button>
+            <button type="button" class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="window.applyPreset('all')">${ICON_CHECK_ALL} Tất cả</button>
+            <button type="button" class="btn" style="padding: 4px 10px; font-size: 12px; color: var(--danger);" onclick="window.applyPreset('clear')">${ICON_TRASH} Bỏ chọn</button>
+        `;
 
+    // ===== CHẾ ĐỘ SẮP XẾP KHÔNG CẦN KÉO THẢ =====
+    if (isOrderMode) {
+        const activeTestCols = getSortedActiveCols().filter(c => c.key.startsWith('test_'));
+        const totalActive = activeTestCols.length;
+
+        if (totalActive === 0) {
+            listEl.innerHTML = '<div style="text-align:center; padding: 24px; color: var(--text-muted); font-size: 13px;">Chưa có cột chỉ số nào đang được chọn để sắp xếp.</div>';
+        } else {
+            let itemsHTML = `
+                <div class="order-hint">
+                    <b>Kéo thả</b> trực tiếp, nhập <b>số thứ tự</b> (1–${totalActive}) rồi <b>Enter</b>, hoặc bấm <b>▲ / ▼</b> để đổi vị trí.
+                </div>
+            `;
+            let renderedCount = 0;
+
+            activeTestCols.forEach((col, idx) => {
+                if (isSearching && !col.label.toLowerCase().includes(keyword)) return;
+                renderedCount++;
+                const safeKey = escapeAttrKey(col.key);
+                const dotClass = getDotClass(col.category);
+                const pendingTag = col.isCustom ? `<span class="pending-badge">chờ</span>` : '';
+                const delBtn = col.isCustom
+                    ? `<button type="button" class="order-move-btn danger" title="Xóa cột chờ" onclick="window.deleteCustomColumn('${safeKey}')">×</button>`
+                    : '';
+
+                itemsHTML += `
+                    <div class="order-item" draggable="true"
+                         ondragstart="window.handleDrawerDragStart(event, '${safeKey}')"
+                         ondragover="window.handleDrawerDragOver(event)"
+                         ondragleave="window.handleDrawerDragLeave(event)"
+                         ondrop="window.handleDrawerDrop(event, '${safeKey}')"
+                         ondragend="window.handleDrawerDragEnd(event)">
+                        <div class="drawer-drag-handle" title="Kéo thả để sắp xếp">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 14px; height: 14px;"><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>
+                        </div>
+                        <input type="number" class="order-pos-input" min="1" max="${totalActive}" value="${idx + 1}"
+                               title="Nhập vị trí (1 - ${totalActive}) rồi nhấn Enter"
+                               onmouseenter="this.closest('.order-item').draggable=false"
+                               onmouseleave="this.closest('.order-item').draggable=true"
+                               onchange="window.moveColumnToPosition('${safeKey}', this.value)"
+                               onkeydown="if(event.key==='Enter'){this.blur();}">
+                        <span class="color-dot ${dotClass}" title="${formatCategoryName(col.category)}"></span>
+                        <span class="setting-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${col.label}">${col.label}${pendingTag}</span>
+                        <div class="order-btn-group">
+                            <button type="button" class="order-move-btn" title="Đưa lên trước" ${idx === 0 ? 'disabled' : ''} onclick="window.moveColumnStep('${safeKey}', -1)">▲</button>
+                            <button type="button" class="order-move-btn" title="Đưa xuống sau" ${idx === totalActive - 1 ? 'disabled' : ''} onclick="window.moveColumnStep('${safeKey}', 1)">▼</button>
+                            ${delBtn}
+                        </div>
+                    </div>
+                `;
+            });
+
+            if (renderedCount === 0) {
+                itemsHTML = '<div style="text-align:center; padding: 20px; color: var(--text-muted);">Không tìm thấy chỉ số phù hợp.</div>';
+            }
+            listEl.innerHTML = itemsHTML;
+        }
+
+        const allCols = getAllColumns();
+        document.getElementById('modalSelectedSummary').innerText = allCols.filter(c => state.activeColumns.includes(c.key)).length;
+        return;
+    }
+
+    // ===== CHẾ ĐỘ CHỌN CHỈ SỐ (TẤT CẢ / ĐANG CHỌN / CHƯA CHỌN) =====
     let cats = getAllCategories();
     let html = '';
 
@@ -502,18 +617,19 @@ function renderColumnDrawer() {
         }
 
         let totalInCat = cat === "Thông tin Hành chính" ? BASE_COLUMNS.length : state.dynamicTestCols.filter(c => c.category === cat).length;
-        let selectedInCat = cat === "Thông tin Hành chính" 
+        let selectedInCat = cat === "Thông tin Hành chính"
             ? BASE_COLUMNS.filter(c => state.activeColumns.includes(c.key)).length
             : state.dynamicTestCols.filter(c => c.category === cat && state.activeColumns.includes(c.key)).length;
-        
-        let isAllSelected = (selectedInCat === totalInCat && totalInCat > 0);
 
+        let isAllSelected = (selectedInCat === totalInCat && totalInCat > 0);
         let dotClass = getDotClass(cat);
+        let safeCat = escapeAttrKey(cat);
+
         html += `
             <div class="setting-cat-title">
                 <label>
-                    <input type="checkbox" ${isAllSelected ? 'checked' : ''} onchange="window.toggleCategory('${cat}', this.checked)">
-                    <span class="color-dot ${dotClass}"></span> 
+                    <input type="checkbox" ${isAllSelected ? 'checked' : ''} onchange="window.toggleCategory('${safeCat}', this.checked)">
+                    <span class="color-dot ${dotClass}"></span>
                     ${formatCategoryName(cat)}
                     <span style="color: var(--text-muted); font-weight: 400; font-size: 10px; margin-left: auto;">(${selectedInCat}/${totalInCat})</span>
                 </label>
@@ -521,29 +637,35 @@ function renderColumnDrawer() {
         `;
 
         cols.forEach(col => {
+            let safeKey = escapeAttrKey(col.key);
             let isChecked = state.activeColumns.includes(col.key);
-            let sampleVal = (col.key === 'hoTen' || col.key === 'tuoi' || col.key === 'gioiTinh') 
-                ? (state.currentData[0] ? state.currentData[0][col.key] : '-') 
+            let sampleVal = (col.key === 'hoTen' || col.key === 'tuoi' || col.key === 'gioiTinh')
+                ? (state.currentData[0] ? state.currentData[0][col.key] : '-')
                 : (col.sampleResult || '-');
-            
-            let sampleHtml = (sampleVal !== '-' && sampleVal !== '') 
-                ? `<span class="setting-sample" title="${sampleVal}">${sampleVal}</span>` 
+
+            let sampleHtml = col.isCustom && (sampleVal === '-' || sampleVal === '')
+                ? `<span class="setting-sample pending-sample">chờ KQ</span>`
+                : ((sampleVal !== '-' && sampleVal !== '') ? `<span class="setting-sample" title="${sampleVal}">${sampleVal}</span>` : '');
+
+            let delCustomBtn = col.isCustom
+                ? `<button type="button" class="order-move-btn danger" title="Xóa cột chờ này" onclick="event.preventDefault(); event.stopPropagation(); window.deleteCustomColumn('${safeKey}')">×</button>`
                 : '';
 
             html += `
-                <div class="setting-item" draggable="true" 
-                     ondragstart="window.handleDrawerDragStart(event, '${col.key}')" 
-                     ondragover="window.handleDrawerDragOver(event)" 
-                     ondrop="window.handleDrawerDrop(event, '${col.key}')" 
+                <div class="setting-item" draggable="true"
+                     ondragstart="window.handleDrawerDragStart(event, '${safeKey}')"
+                     ondragover="window.handleDrawerDragOver(event)"
+                     ondrop="window.handleDrawerDrop(event, '${safeKey}')"
                      ondragend="window.handleDrawerDragEnd(event)">
                     <div class="drawer-drag-handle" title="Kéo để sắp xếp">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 14px; height: 14px;"><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>
                     </div>
-                    <label style="display: flex; align-items: center; gap: 10px; flex: 1; cursor: pointer;">
-                        <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="window.toggleColumn('${col.key}', this)">
-                        <span class="setting-label" style="margin-right: auto;">${col.label}</span>
+                    <label style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer;">
+                        <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="window.toggleColumn('${safeKey}', this)">
+                        <span class="setting-label" style="margin-right: auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${col.label}</span>
                         ${sampleHtml}
                     </label>
+                    ${delCustomBtn}
                 </div>
             `;
         });

@@ -82,7 +82,7 @@ function copyTableData(mode = 'visible') {
         html += `<tr>`;
         displayCols.forEach(col => {
             let val = '', extraStyle = '';
-            let isExamResult = /^test_\[(?:CK|XQ|SA|NS)\]/.test(col.key);
+            let isExamResult = /^test_\[(?:CK|XQ|SA|NS)\]/.test(col.key) || !!col.isLongText;
 
             if (col.key === 'stt') {
                 val = idx + 1;
@@ -151,7 +151,11 @@ function exportExcel() {
     if (activeCols.length === 0) return showToast("Vui lòng chọn ít nhất 1 cột!", true);
 
     let displayCols = [{ key: 'stt', label: 'STT', category: 'Thông tin Hành chính' }, ...activeCols];
-    const isExamCol = (key) => /^test_\[(?:CK|XQ|SA|NS)\]/.test(key);
+    const isExamCol = (key) => {
+        if (!key) return false;
+        const colObj = displayCols.find(c => c.key === key);
+        return /^test_\[(?:CK|XQ|SA|NS)\]/.test(key) || Boolean(colObj && colObj.isLongText);
+    };
 
     const today = new Date();
     const dateStr = today.toLocaleDateString('vi-VN');

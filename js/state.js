@@ -53,7 +53,8 @@ const state = {
     sortCol: null,
     sortDir: 'asc',
     tableTheme: localStorage.getItem('vox_table_theme') || 'default',
-    customColumnOrder: JSON.parse(localStorage.getItem('vox_custom_column_order')) || []
+    customColumnOrder: JSON.parse(localStorage.getItem('vox_custom_column_order')) || [],
+    customColumns: JSON.parse(localStorage.getItem('vox_custom_columns')) || []
 };
 // Cấu hình Regex động (Có thể lưu vào localStorage)
 const DEFAULT_REGEX_CONFIG = {
@@ -224,17 +225,18 @@ function getAllCategories() {
 function rebuildDynamicColumns() {
     let testKeys = new Set();
     state.currentData.forEach(row => { if (row.tests) Object.keys(row.tests).forEach(k => testKeys.add(k)); });
-    
+    (state.customColumns || []).forEach(cc => { if (cc && cc.rawKey) testKeys.add(cc.rawKey); });
+
     state.dynamicTestCols = Array.from(testKeys).map(k => {
-        let cat = "Xét nghiệm khác";
+        const customDef = (state.customColumns || []).find(cc => cc.rawKey === k);
+        let cat = customDef ? (customDef.category || "Xét nghiệm khác") : "Xét nghiệm khác";
         let sample = "-";
         let refLabel = "";
-        
+
         for (let r of state.currentData) {
             if (r.testCategories && r.testCategories[k]) { cat = r.testCategories[k]; }
             if (r.tests && r.tests[k] && sample === "-") { sample = r.tests[k]; }
-            
-            // Lấy khoảng tham chiếu đầu tiên tìm thấy
+
             if (r.testRefRanges && r.testRefRanges[k] && refLabel === "") {
                 let ref = r.testRefRanges[k];
                 if (ref.min !== null && ref.max !== null) refLabel = `(${ref.min} - ${ref.max})`;
@@ -244,12 +246,20 @@ function rebuildDynamicColumns() {
         }
 
         let displayLabel = k.replace(/^\[(?:CK|XQ|SA|NS)\]\s*/, '').trim() || k;
-        
-        // Không thêm khoảng tham chiếu cho các kết quả khám chuyên khoa
-        if (k.startsWith('[CK]') || k.startsWith('[XQ]') || k.startsWith('[SA]') || k.startsWith('[NS]')) {
+        let isLongText = Boolean(customDef && customDef.isLongText);
+
+        if (k.startsWith('[CK]') || k.startsWith('[XQ]') || k.startsWith('[SA]') || k.startsWith('[NS]') || isLongText) {
             refLabel = "";
         }
 
-        return { key: `test_${k}`, label: displayLabel, category: cat, sampleResult: sample, refLabel: refLabel };
+        return {
+            key: `test_${k}`,
+            label: displayLabel,
+            category: cat,
+            sampleResult: sample,
+            refLabel: refLabel,
+            isCustom: !!customDef,
+            isLongText: isLongText
+        };
     });
 }

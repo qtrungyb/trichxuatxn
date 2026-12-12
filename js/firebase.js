@@ -49,7 +49,8 @@ function syncToFirebase() {
             updatedAt: Date.now(),
             deviceId: deviceId,
             tableTheme: state.tableTheme,
-            customColumnOrder: state.customColumnOrder
+            customColumnOrder: state.customColumnOrder,
+            customColumns: state.customColumns || []
         };
         ref.set(payload).catch(err => console.error('[Firebase] Sync failed:', err));
     } catch (e) { console.error('[Firebase] Sync exception:', e); }
@@ -103,7 +104,13 @@ function loadFromFirebase() {
                         localStorage.setItem('vox_custom_column_order', JSON.stringify(cloudOrder));
                     }
                 }
-
+				if (val.customColumns) {
+                    const cloudCustomCols = firebaseArrayToArray(val.customColumns);
+                    if (cloudCustomCols.length > 0 && (!state.customColumns || state.customColumns.length === 0)) {
+                        state.customColumns = cloudCustomCols;
+                        localStorage.setItem('vox_custom_columns', JSON.stringify(cloudCustomCols));
+                    }
+                }
                 if (restored.length > 0) {
                     if (state.currentData.length === 0) {
                         state.currentData = restored;
@@ -147,7 +154,8 @@ function saveHistoryToFirebase(record) {
         count: record.count,
         data: sanitizeDataForFirebase(record.data || []),
         customColumnOrder: record.customColumnOrder || [],
-        activeColumns: record.activeColumns || []
+        activeColumns: record.activeColumns || [],
+        customColumns: record.customColumns || []
     };
     return state.firebaseDb.ref(SHARED_HISTORY_PATH + '/' + record.id).set(data);
 }
@@ -174,7 +182,8 @@ function mergeHistoryFromCloud(cloud, deleted) {
             count: item.count || 0,
             data: desanitizeDataFromFirebase(item.data || []),
             customColumnOrder: firebaseArrayToArray(item.customColumnOrder),
-            activeColumns: firebaseArrayToArray(item.activeColumns)
+            activeColumns: firebaseArrayToArray(item.activeColumns),
+            customColumns: firebaseArrayToArray(item.customColumns)
         });
     });
     localHistory.forEach(h => {
@@ -212,7 +221,8 @@ function loadHistoryFromFirebase() {
                     count: h.count,
                     data: sanitizeDataForFirebase(h.data || []),
                     customColumnOrder: h.customColumnOrder || [],
-                    activeColumns: h.activeColumns || []
+                    activeColumns: h.activeColumns || [],
+                    customColumns: h.customColumns || []
                 };
             });
             state.firebaseDb.ref().update(updates)
