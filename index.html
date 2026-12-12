@@ -261,6 +261,7 @@
 			<button class="filter-pill active" id="filter-all" onclick="setColumnFilterMode('all')">Tất cả</button>
 			<button class="filter-pill" id="filter-selected" onclick="setColumnFilterMode('selected')">Đang chọn</button>
 			<button class="filter-pill" id="filter-unselected" onclick="setColumnFilterMode('unselected')">Chưa chọn</button>
+			<button class="filter-pill" id="filter-order" onclick="setColumnFilterMode('order')">Sắp xếp</button>
 		</div>
         <div class="drawer-body" style="padding: 12px 20px;">
             <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;" id="modalPresetRow"></div>
@@ -363,6 +364,57 @@
                     <button class="btn" onclick="window.copyReconcileZaloReport()">Copy báo cáo Zalo</button>
                     <button class="btn btn-primary" onclick="window.exportReconcileExcel()">Xuất Excel đối chiếu</button>
                 </div>
+            </div>
+        </div>
+    </div>
+	<!-- POPUP THÊM CỘT CHỜ KẾT QUẢ TRẢ SAU -->
+    <div class="modal-overlay" id="pendingColModal" onclick="window.closePendingColModal(event)">
+        <div class="modal-box" style="max-width: 460px;">
+            <div class="modal-header">
+                <h3 style="font-size: 15px; font-weight: 600; color: var(--primary);">Thêm cột chờ (kết quả trả sau)</h3>
+                <button class="btn-icon" onclick="window.toggleAddPendingColBox(false)">
+                    <svg class="svg-icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div class="modal-body" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;">
+                <div>
+                    <label style="display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 6px; color: var(--text-main);">Tên cột chờ</label>
+                    <input type="text" id="pendingColName" class="pending-col-input"
+                           placeholder="Nhập tên cột (cách nhau dấu phẩy nếu thêm nhiều, VD: Thinprep, GPB)"
+                           onkeydown="if(event.key==='Enter') window.addPendingColumns(); else if(event.key==='Escape') window.toggleAddPendingColBox(false);">
+                </div>
+                <div style="display: flex; gap: 10px;">
+                    <div style="flex: 1;">
+                        <label style="display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 6px; color: var(--text-main);">Nhóm</label>
+                        <select id="pendingColCategory" class="pending-col-select" onchange="window.onPendingCategoryChange(this.value)">
+                            <option value="Xét nghiệm huyết học">Huyết học</option>
+                            <option value="Xét nghiệm hóa sinh">Hóa sinh</option>
+                            <option value="Xét nghiệm miễn dịch">Miễn dịch</option>
+                            <option value="Xét nghiệm Vi sinh">Vi sinh</option>
+                            <option value="Xét nghiệm nước tiểu">Nước tiểu</option>
+                            <option value="Xét nghiệm đông máu">Đông máu</option>
+                            <option value="Xét nghiệm khác" selected>Xét nghiệm khác</option>
+                            <option value="Kết quả chuyên khoa">Kết quả chuyên khoa</option>
+                            <option value="Kết quả chẩn đoán hình ảnh">Chẩn đoán hình ảnh</option>
+                            <option value="Kết quả nội soi">Kết quả nội soi</option>
+                        </select>
+                    </div>
+                    <div style="width: 145px;">
+                        <label style="display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 6px; color: var(--text-main);">Vị trí chèn</label>
+                        <select id="pendingColPosition" class="pending-col-select">
+                            <option value="end">Cuối bảng</option>
+                            <option value="start">Đầu bảng</option>
+                        </select>
+                    </div>
+                </div>
+                <label class="pending-col-check">
+                    <input type="checkbox" id="pendingColLongText">
+                    <span>Kết quả dạng văn bản dài (tự xuống dòng, ô rộng khi xuất Excel)</span>
+                </label>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn" onclick="window.toggleAddPendingColBox(false)">Hủy</button>
+                <button type="button" class="btn btn-primary" onclick="window.addPendingColumns()">Thêm cột</button>
             </div>
         </div>
     </div>
